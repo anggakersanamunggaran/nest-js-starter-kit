@@ -1,0 +1,91 @@
+version: '3.9'
+
+# NestJS Starter Kit — Docker Compose
+#
+# Services:
+#   app     — NestJS application (development mode with hot-reload)
+#   mysql   — MySQL 8.0 database
+#   redis   — Redis 7 for Bull job queues
+#
+# Usage:
+#   docker compose up -d          # Start all services in the background
+#   docker compose logs -f app    # Tail application logs
+#   docker compose down -v        # Stop and remove volumes
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    container_name: nestjs_app
+    restart: unless-stopped
+    ports:
+      - '${PORT:-3000}:3000'
+    volumes:
+      # Mount source for hot-reload in development
+      - .:/app
+      - /app/node_modules
+    env_file:
+      - .env
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - nestjs_network
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:3000']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  mysql:
+    image: mysql:8.0
+    container_name: nestjs_mysql
+    restart: unless-stopped
+    ports:
+      - '${DB_PORT_FORWARD:-3306}:3306'
+    environment:
+      MYSQL_ROOT_PASSWORD: '${DB_ROOT_PASSWORD:-rootsecret}'
+      MYSQL_DATABASE: '${DB_DATABASE:-nestjs_starter}'
+      MYSQL_USER: '${DB_USERNAME:-nestjs}'
+      MYSQL_PASSWORD: '${DB_PASSWORD:-secret}'
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - nestjs_network
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-h', 'localhost', '-u', 'root', '-p${DB_ROOT_PASSWORD:-rootsecret}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    container_name: nestjs_redis
+    restart: unless-stopped
+    ports:
+      - '${REDIS_PORT_FORWARD:-6379}:6379'
+    volumes:
+      - redis_data:/data
+    networks:
+      - nestjs_network
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  mysql_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  nestjs_network:
+    driver: bridge
